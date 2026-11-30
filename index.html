@@ -3086,7 +3086,7 @@ function normalizeHistoryDuration(value) {
   let duration;
   if (typeof value === 'number') {
     duration = value;
-  } else if (typeof value === 'string' && /^\\d+$/.test(value.trim())) {
+  } else if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
     duration = Number(value.trim());
   } else {
     return null;
