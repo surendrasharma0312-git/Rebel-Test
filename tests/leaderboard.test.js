@@ -163,6 +163,26 @@ test('All-Time leaderboard data integrity', async (t) => {
     assert.strictEqual(legacyNumericStrings.correct, 8);
   });
 
+  await t.test('normalizes duration seconds without coercing malformed values', () => {
+    const base = {
+      date: '2026-11-15T10:00:00.000Z',
+      total: 10,
+      correct: 8,
+      wrong: 1,
+      timeout: 1,
+      pct: 80
+    };
+
+    for (const durationSeconds of [true, [42], { seconds: 42 }, 42.5, '42.5', -1, '-1', 86401, '86401', '   ']) {
+      const normalized = normalizeHistoryRecord({ ...base, durationSeconds });
+      assert.ok(normalized, 'invalid optional duration must not discard an otherwise valid history row');
+      assert.strictEqual(normalized.durationSeconds, null);
+    }
+
+    assert.strictEqual(normalizeHistoryRecord({ ...base, durationSeconds: ' 42 ' }).durationSeconds, 42);
+    assert.strictEqual(normalizeHistoryRecord({ ...base, durationSeconds: 0 }).durationSeconds, 0);
+  });
+
   await t.test('renders untrusted history values as text instead of HTML', () => {
     const payload = '<img src=x onerror=alert(1)>';
     const row = window.createHistoryRow({
@@ -352,6 +372,33 @@ test('All-Time leaderboard data integrity', async (t) => {
     assert.strictEqual(fromWindowDate.toISOString(), expected.toISOString());
     assert.strictEqual(getLeaderboardDate('not-a-date'), null);
   });
+  await t.test('treats malformed durations as missing for best attempts and ranks', () => {
+    const shared = {
+      publicStudentId: 'student-a',
+      testDocId: 'test-1',
+      total: 10,
+      correct: 9,
+      pct: 90
+    };
+    const valid = createDoc('valid-duration', {
+      ...shared, studentName: 'Zara', durationSeconds: 20
+    });
+    const malformed = createDoc('boolean-duration', {
+      ...shared, studentName: 'Aman', durationSeconds: true
+    });
+
+    assert.strictEqual(bestPerStudentPerTest([malformed, valid])[0].id, 'valid-duration');
+
+    const ranked = rankLeaderboardEntries([
+      malformed,
+      createDoc('array-duration', { ...shared, studentName: 'Ravi', durationSeconds: [20] }),
+      createDoc('object-duration', { ...shared, studentName: 'Vikram', durationSeconds: { seconds: 20 } }),
+      valid
+    ]);
+    assert.strictEqual(ranked[0].doc.id, 'valid-duration');
+    assert.deepStrictEqual(ranked.slice(1).map(entry => entry.rank), [2, 2, 2]);
+  });
+
   await t.test('assigns competition ranks when percentage and duration are tied', () => {
     const docs = [
       createDoc('z-attempt', { publicStudentId: 'z', studentName: 'Zara', total: 10, correct: 9, pct: 90, durationSeconds: 30 }),
