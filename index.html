@@ -3080,6 +3080,24 @@ function parseLocalHistory(raw) {
   }
 }
 
+function normalizeHistoryDuration(value) {
+  if (value === null || value === undefined || value === '') return null;
+
+  let duration;
+  if (typeof value === 'number') {
+    duration = value;
+  } else if (typeof value === 'string' && /^\\d+$/.test(value.trim())) {
+    duration = Number(value.trim());
+  } else {
+    return null;
+  }
+
+  // Match the server's 24-hour limit and the app's integer-second timer.
+  return Number.isSafeInteger(duration) && duration >= 0 && duration <= 86400
+    ? duration
+    : null;
+}
+
 function normalizeHistoryRecord(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return null;
 
@@ -3115,10 +3133,7 @@ function normalizeHistoryRecord(record) {
   }
 
   const pct = Math.round((correct / total) * 100);
-  const rawDuration = record.durationSeconds;
-  const duration = rawDuration !== null && rawDuration !== undefined && rawDuration !== ''
-    ? Number(rawDuration)
-    : null;
+  const duration = normalizeHistoryDuration(record.durationSeconds);
 
   return {
     ...record,
@@ -3215,11 +3230,8 @@ function filterLeaderboardDocsByModule(docs, moduleFilter) {
 }
 
 function getLeaderboardDuration(data) {
-  const rawDuration = data && data.durationSeconds;
-  const duration = rawDuration !== null && rawDuration !== undefined && rawDuration !== ''
-    ? Number(rawDuration)
-    : NaN;
-  return Number.isFinite(duration) && duration >= 0 ? duration : Infinity;
+  const duration = normalizeHistoryDuration(data && data.durationSeconds);
+  return duration === null ? Infinity : duration;
 }
 
 function rankLeaderboardEntries(docs) {
