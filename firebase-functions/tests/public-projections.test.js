@@ -8,68 +8,75 @@ const {
   projectPublicStudentProfile
 } = require('../public-projections');
 
-test('public student IDs are stable pseudonymous keys, not raw account IDs', () => {
-  const sourceId = 'firebase-uid-private';
-  const publicId = createPublicStudentId(sourceId);
+const secret = 'test-only-public-id-secret-with-32-bytes-minimum';
 
-  assert.match(publicId, /^ps_[a-f0-9]{64}$/);
-  assert.equal(createPublicStudentId(sourceId), publicId);
-  assert.notEqual(publicId, sourceId);
-  assert.equal(createPublicStudentId(''), null);
-  assert.notEqual(publicId, createPublicStudentId('another-private-id'));
+test('public student IDs are stable, opaque, and secret-scoped', () => {
+  const first = createPublicStudentId('firebase-auth-uid-private', secret);
+  assert.equal(first, createPublicStudentId('firebase-auth-uid-private', secret));
+  assert.notEqual(first, 'firebase-auth-uid-private');
+  assert.notEqual(first, createPublicStudentId('firebase-auth-uid-private', 'different-test-secret-with-32-bytes'));
+  assert.equal(first.length, 32);
+  assert.equal(createPublicStudentId('firebase-auth-uid-private', 'short'), null);
 });
 
-test('leaderboard projection keeps ranking fields and excludes raw/private identifiers', () => {
-  const sourceId = 'student-1';
+test('leaderboard projection uses opaque public ID and excludes auth identifiers and arbitrary fields', () => {
   const projected = projectPublicLeaderboardResult({
-    studentId: sourceId, studentName: 'Student One', authUid: 'private-auth-uid',
-    testDocId: 'test-1', testName: 'Vocabulary', testType: 'vocab',
+    studentId: 'firebase-auth-uid-private', studentName: 'Student One',
+    authUid: 'firebase-auth-uid-private', testDocId: 'test-1',
+    testName: 'Vocabulary', testType: 'vocab',
     total: 20, correct: 18, wrong: 2, timeout: 0, pct: 90,
     durationSeconds: 120, createdAt: 'timestamp', privateNote: 'do not expose'
-  });
+  }, secret);
 
   assert.deepEqual(projected, {
-    publicStudentId: createPublicStudentId(sourceId),
-    studentName: 'Student One',
-    testDocId: 'test-1', testName: 'Vocabulary', testType: 'vocab',
+    publicStudentId: createPublicStudentId('firebase-auth-uid-private', secret),
+    studentName: 'Student One', testDocId: 'test-1',
+    testName: 'Vocabulary', testType: 'vocab',
     total: 20, correct: 18, wrong: 2, timeout: 0, pct: 90,
     durationSeconds: 120, createdAt: 'timestamp'
   });
+  assert.equal(JSON.stringify(projected).includes('firebase-auth-uid-private'), false);
   assert.equal('studentId' in projected, false);
   assert.equal('authUid' in projected, false);
   assert.equal('privateNote' in projected, false);
 });
 
-test('invalid leaderboard records are not projected', () => {
-  assert.equal(projectPublicLeaderboardResult({ authUid: 'private' }), null);
-  assert.equal(projectPublicLeaderboardResult({ studentId: '', studentName: 'Student' }), null);
-  assert.equal(projectPublicLeaderboardResult(null), null);
+test('invalid leaderboard records or missing secrets are not projected', () => {
+  assert.equal(projectPublicLeaderboardResult({ authUid: 'private' }, secret), null);
+  assert.equal(projectPublicLeaderboardResult({ studentId: 's1', studentName: 'One' }), null);
+  assert.equal(projectPublicLeaderboardResult({ studentId: 's1', studentName: 'One' }, 'short'), null);
+  assert.equal(projectPublicLeaderboardResult(null, secret), null);
 });
 
-test('public profile projection hides contact fields unless the student opts in', () => {
-  const publicStudentId = createPublicStudentId('student-1');
+test('public profile projection requires opt-in and never exposes contact fields', () => {
+  const sourceId = 'private-auth-uid';
   const privateProfile = projectPublicStudentProfile({
     name: 'Student One', bio: 'Learner', photo: 'photo-data',
     phone: '9999999999', email: 'student@example.test',
-    address: 'Private address', showPublic: false, authUid: 'private'
-  }, 'student-1');
-  assert.deepEqual(privateProfile, {
-    publicStudentId, name: 'Student One', bio: 'Learner', photo: 'photo-data'
-  });
+    address: 'Private address', showPublic: false, authUid: sourceId
+  }, sourceId, secret);
+  assert.equal(privateProfile, null);
 
   const publicProfile = projectPublicStudentProfile({
-    name: 'Student One', phone: '9999999999',
-    email: 'student@example.test', address: 'Public address', showPublic: true
-  }, 'student-1');
+    name: 'Student One', bio: 'Learner', photo: 'photo-data',
+    phone: '9999999999', email: 'student@example.test',
+    address: 'Private address', showPublic: true, authUid: sourceId
+  }, sourceId, secret);
+
   assert.deepEqual(publicProfile, {
-    publicStudentId, name: 'Student One', bio: '', photo: null,
-    phone: '9999999999', email: 'student@example.test', address: 'Public address'
+    publicStudentId: createPublicStudentId(sourceId, secret),
+    name: 'Student One', bio: 'Learner', photo: 'photo-data'
   });
-  assert.equal('studentId' in publicProfile, false);
-  assert.equal('authUid' in publicProfile, false);
+  const serialized = JSON.stringify(publicProfile);
+  assert.equal(serialized.includes(sourceId), false);
+  assert.equal(serialized.includes('9999999999'), false);
+  assert.equal(serialized.includes('student@example.test'), false);
+  assert.equal(serialized.includes('Private address'), false);
 });
 
-test('invalid profile projection input is rejected', () => {
-  assert.equal(projectPublicStudentProfile(null, 'student-1'), null);
-  assert.equal(projectPublicStudentProfile({ name: 'Student' }, ''), null);
+test('invalid profile projection input or missing secret is rejected', () => {
+  assert.equal(projectPublicStudentProfile(null, 'student-1', secret), null);
+  assert.equal(projectPublicStudentProfile({ name: 'Student', showPublic: true }, '', secret), null);
+  assert.equal(projectPublicStudentProfile({ name: 'Student', showPublic: true }, 'student-1'), null);
+  assert.equal(projectPublicStudentProfile({ name: 'Student', showPublic: true }, 'student-1', 'short'), null);
 });
