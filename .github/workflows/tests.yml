@@ -2,9 +2,9 @@ name: Node.js tests
 
 on:
   push:
-    branches: [ main, "fix/**" ]
+    branches: [ main, "fix/**", "test/**" ]
   pull_request:
-    branches: [ main, "feat/google-student-auth-foundation" ]
+    branches: [ main, "feat/google-student-auth-foundation", "fix/admin-claim-refresh-on-restore" ]
 
 jobs:
   test:
