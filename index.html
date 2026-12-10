@@ -2703,12 +2703,10 @@ $('backFromMixedListBtn').addEventListener('click', ()=> showScreen('screen-home
 /* =========================================================
    ADMIN MODE (only the admin can upload/add tests)
    -----------------------------------------------------------
-   The password itself now lives in Firestore (config/admin →
-   passwordHash), NOT in this file — so viewing the page source
-   never reveals it. See the setup instructions given alongside
-   this file for how to create that document.
-   We only ever compare a SHA-256 HASH of what's typed, never the
-   plain text, so even Firestore never stores the real password.
+   Admin authentication is verified by the adminAccess Cloud
+   Function. The password is stored only as the Firebase Secret
+   Manager secret REBEL_ADMIN_PASSWORD; never put it in this file,
+   Firestore, GitHub, or client-side configuration.
 ========================================================= */
 const AdminAuth = (function() {
   let _isAdmin = false;
@@ -2775,7 +2773,7 @@ const AdminAuth = (function() {
       }
     }
   });
-})();;
+})();
 
 async function sha256Hex(str){
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
