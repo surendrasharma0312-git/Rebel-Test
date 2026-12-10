@@ -2703,28 +2703,46 @@ $('backFromMixedListBtn').addEventListener('click', ()=> showScreen('screen-home
 /* =========================================================
    ADMIN MODE (only the admin can upload/add tests)
    -----------------------------------------------------------
-   The password itself now lives in Firestore (config/admin →
-   passwordHash), NOT in this file — so viewing the page source
-   never reveals it. See the setup instructions given alongside
-   this file for how to create that document.
-   We only ever compare a SHA-256 HASH of what's typed, never the
-   plain text, so even Firestore never stores the real password.
+   Admin authentication is verified by the adminAccess Cloud
+   Function. The password is stored only as the Firebase Secret
+   Manager secret REBEL_ADMIN_PASSWORD; never put it in this file,
+   Firestore, GitHub, or client-side configuration.
 ========================================================= */
 const AdminAuth = (function() {
   let _isAdmin = false;
+  let _lastErrorCode = '';
+  let _lastErrorMessage = '';
   return Object.freeze({
     get isAdmin() { return _isAdmin; },
+    get lastErrorCode() { return _lastErrorCode; },
+    get lastErrorMessage() { return _lastErrorMessage; },
     async login(password) {
-      if (!auth || !firebaseReady) return false;
+      _lastErrorCode = '';
+      _lastErrorMessage = '';
+      if (!auth || !firebaseReady) {
+        _lastErrorCode = 'client/firebase-not-ready';
+        _lastErrorMessage = 'Firebase client is not initialized.';
+        return false;
+      }
       try {
         const user = auth.currentUser || (authSessionPromise ? await authSessionPromise : null);
-        if (!user) return false;
+        if (!user) {
+          _lastErrorCode = 'auth/unauthenticated';
+          _lastErrorMessage = 'No Firebase Authentication session is available.';
+          return false;
+        }
         const adminAccess = firebase.functions().httpsCallable('adminAccess');
         await adminAccess({ action: 'login', password });
         const token = await user.getIdTokenResult(true);
         _isAdmin = token.claims.admin === true;
+        if (!_isAdmin) {
+          _lastErrorCode = 'admin/claim-not-issued';
+          _lastErrorMessage = 'The server accepted the request but did not issue the admin claim.';
+        }
         return _isAdmin;
       } catch (e) {
+        _lastErrorCode = String(e && e.code || 'unknown');
+        _lastErrorMessage = String(e && e.message || 'Unknown Admin sign-in error.');
         console.error('Server-side admin login failed', e);
         return false;
       }
@@ -2747,7 +2765,8 @@ const AdminAuth = (function() {
       try {
         const user = auth && (auth.currentUser || (authSessionPromise ? await authSessionPromise : null));
         if (!user) return;
-        const token = await user.getIdTokenResult();
+        // Always refresh so a revoked server-side admin claim cannot remain cached.
+        const token = await user.getIdTokenResult(true);
         _isAdmin = token.claims.admin === true;
       } catch (e) {
         console.error('Admin session restore failed', e);
@@ -3651,7 +3670,16 @@ $('adminLoginForm').addEventListener('submit', async (e)=>{
       updateAdminUI();
       showScreen('screen-admin');
     } else {
-      $('adminLoginError').innerHTML = '<div class="error-box">Admin sign-in failed. Check the password and server configuration.</div>';
+      const code = AdminAuth.lastErrorCode;
+      let message = 'Admin sign-in failed. Please check the password and try again.';
+      if (code === 'functions/failed-precondition') message = 'Admin password is not configured on the Firebase server. Set the REBEL_ADMIN_PASSWORD secret and redeploy adminAccess.';
+      else if (code === 'functions/not-found') message = 'The adminAccess Cloud Function was not found. Deploy the Firebase Functions to the same project used by this app.';
+      else if (code === 'functions/unauthenticated' || code === 'auth/unauthenticated') message = 'Firebase sign-in is unavailable. Enable Anonymous sign-in in Firebase Authentication and reload the app.';
+      else if (code === 'functions/resource-exhausted') message = 'Too many failed attempts. Try again after 15 minutes.';
+      else if (code === 'functions/permission-denied') message = 'Incorrect admin password, or the server denied this sign-in.';
+      else if (code === 'admin/claim-not-issued') message = 'The server did not issue the admin permission. Check Cloud Function logs.';
+      else if (code === 'client/firebase-not-ready') message = 'Firebase client is not initialized. Check the Firebase web configuration.';
+      $('adminLoginError').innerHTML = '<div class="error-box">' + escapeHTML(message) + '</div>';
     }
   }catch(err){
     console.error(err);
