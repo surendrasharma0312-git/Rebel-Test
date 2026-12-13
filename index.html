@@ -2717,6 +2717,8 @@ const AdminAuth = (function() {
     get lastErrorCode() { return _lastErrorCode; },
     get lastErrorMessage() { return _lastErrorMessage; },
     async login(password) {
+      // A new login attempt must never inherit a previously authorized state.
+      _isAdmin = false;
       _lastErrorCode = '';
       _lastErrorMessage = '';
       if (!auth || !firebaseReady) {
