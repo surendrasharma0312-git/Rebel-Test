@@ -2,7 +2,7 @@ name: Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "fix/admin-login-diagnostics-and-claim-refresh"]
   push:
     branches: [main]
 
