@@ -7,10 +7,13 @@ const { setupJSDOM } = require('./setupTest');
 test('a failed new Admin login clears a previously authorized in-memory state', async () => {
   const { window } = setupJSDOM();
   try {
-    const runtime = window.RebelStudentRuntime;
-    await runtime.authSessionPromise;
+    // AdminAuth and the Firebase session are top-level lexical bindings in
+    // index.html, not properties on window.
+    const adminAuth = window.eval('AdminAuth');
+    const auth = window.eval('auth');
+    await window.eval('authSessionPromise');
 
-    runtime.auth.currentUser = {
+    auth.currentUser = {
       getIdTokenResult: async forceRefresh => {
         assert.equal(forceRefresh, true);
         return { claims: { admin: true } };
@@ -29,13 +32,13 @@ test('a failed new Admin login clears a previously authorized in-memory state', 
       }
     });
 
-    assert.equal(await runtime.AdminAuth.login('test-password'), true);
-    assert.equal(runtime.AdminAuth.isAdmin, true);
+    assert.equal(await adminAuth.login('test-password'), true);
+    assert.equal(adminAuth.isAdmin, true);
 
     shouldFail = true;
-    assert.equal(await runtime.AdminAuth.login('incorrect-password'), false);
-    assert.equal(runtime.AdminAuth.isAdmin, false);
-    assert.equal(runtime.AdminAuth.lastErrorCode, 'functions/permission-denied');
+    assert.equal(await adminAuth.login('incorrect-password'), false);
+    assert.equal(adminAuth.isAdmin, false);
+    assert.equal(adminAuth.lastErrorCode, 'functions/permission-denied');
   } finally {
     window.close();
   }
